@@ -1,0 +1,26 @@
+[project]
+name = "click-to-zone"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = [
+    "torch==2.14.1",
+    "torchvision==0.29.1",
+    "transformers==5.27.1",
+    "opencv-python",
+    "numpy",
+    "pycocotools",
+    "matplotlib",
+]
+
+[dependency-groups]
+dev = ["ipykernel"]
+
+# Use the CUDA build on Windows/Linux, and the normal one on Mac
+[tool.uv.sources]
+torch = { index = "pytorch-cu130", marker = "sys_platform != 'darwin'" }
+torchvision = { index = "pytorch-cu130", marker = "sys_platform != 'darwin'" }
+
+[[tool.uv.index]]
+name = "pytorch-cu130"
+url = "https://download.pytorch.org/whl/cu130"
+explicit = true
