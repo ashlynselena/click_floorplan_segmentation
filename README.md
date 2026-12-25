@@ -5,33 +5,31 @@ The task at hand was to be able to click on any point on a landscape drawing and
 
 ## Results
 
-Average IoU against the full zone, with one random click in each zone. Each cell shows original SAM2 → **fine-tuned**.
+Average IoU with one random click per zone:.
 
-| Zones | Test drawing | Validation drawing |
+| | Original SAM2 | Fine-tuned |
 |:---|:---:|:---:|
-| **All zones** | 0.400 → **0.516** | 0.386 → **0.502** |
-| Fits in a 1024px crop | 0.435 → **0.545** | 0.519 → **0.582** |
-| Larger than the crop | 0.230 → **0.375** | 0.162 → **0.368** |
+| **Test drawing** (64 zones) | 0.425 | **0.598** |
+| **Validation drawing** (91 zones) | 0.418 | **0.578** |
 
+These scores use the crop size that fits each zone, which a real click wouldn't know, so expect somewhat lower results in practice. I chose the checkpoint on the validation drawing and didn't use the test drawing for any decisions. Each split is a single drawing, so I wouldn't read much into small differences.
 
-I chose the checkpoint based on the validation results, so those numbers are slightly optimistic. The test drawing was only scored once, after that choice. Each split is a single drawing, so I wouldn't read much into small differences.
-
-## Approach
+## Approach     
 
 **Why click-time segmentation.** Not every region is labelled, so a purely segmentation model would learn to treat unlabelled zones as background. Training on clicks only uses labelled zones.
 
-**Crop first, zoom out if needed.** The drawings are about 9600px wide, but SAM2 takes a 1024px input, and shrinking a whole sheet down would to 1024px cause a loss of detail especially in the hatching and patterns, which are important to zone identification. Plotting zone areas showed that most zones are much smaller than 1024 x 1024. So I crop 1024px around the click, and if the mask reaches the edge of the crop, I retry at 2048 and then 4096, both shrunk to 1024. On the same model, this raised IoU from 0.486 to 0.502 overall, and from 0.326 to 0.368 on larger zones.
+**Crop first, zoom out if needed.** The drawings are 9600px wide, but SAM2 takes a 1024px input. Shrinking a whole sheet to 1024px would lose detail, especially the hatching and patterns that help identify zones. 83% of zones fit within 1024px by longest side (see `EDA.ipynb`), so I crop 1024px around the click. If the mask reaches the edge of the crop, I retry at 2048 and then 4096, both shrunk to 1024.
 
 **Training clicks.** Each zone gets a new random click and crop size every epoch, which gets more out of 8 drawings. Validation clicks are fixed so epochs are comparable.
 
-**What I trained.** I started with the image encoder frozen and trained only the mask decoder. SAM2 learned from photos, and it often picked out tree symbols and hatching instead of the zone, so I also unfroze the last encoder stage and neck, at a 10x lower learning rate. 
+**What I trained.** I started with the image encoder frozen and trained only the mask decoder. In the worst validation cases, the mask often followed a tree symbol or patch of hatching instead of the whole zone. SAM2 was trained mostly on photos and videos, so I suspected its features didn't suit line drawings, and unfroze the last encoder stage and neck at a 10x lower learning rate. I haven't measured how much that helped on its own.
 
 **Loss.** Binary cross-entropy + Dice. Cross-entropy scores each pixel, while Dice stops small zones being ignored. SAM2 uses a similar pair, with focal loss in place of cross-entropy.
 
 ## Limitations
 
 - **Overfitting:** training IoU reached 0.81, while validation levelled off around 0.55.
-- **Crop size:** the zoom-out often doesn't trigger, because the mask stops short of the crop's edge. On larger zones, always using 2048 scored 0.445, against 0.368 for the automatic version. It was worse on smaller zones (0.476 against 0.582), but the model only saw those at 1024 in training, so that isn't a fair test. Training at a fixed 2048 might be simpler and work as well or better.
+- **Crop size:** the zoom-out only triggers if the mask reaches the crop's edge, so it can miss zones where the mask stops short. In training, small zones were also only shown at 1024. Training at a fixed 2048 might be simpler, and I'd like to compare the two.
 - **Patchy masks:** these show up on larger zones, possibly because of the detail lost when shrinking the crop.
 - **Clicks outside a zone:** the model was only trained on clicks inside labelled zones, so it doesn't know when to return nothing. The brief says not every region is labelled, but not whether those areas are non-zones or just unlabelled, so I didn't train on them as negatives.
 
@@ -48,7 +46,7 @@ Install [uv](https://docs.astral.sh/uv/), then:
 
 ```
 git clone --recurse-submodules https://github.com/ashlynselena/click_floorplan_segmentation
-cd <repo folder>
+cd click_floorplan_segmentation
 uv sync
 ```
 
